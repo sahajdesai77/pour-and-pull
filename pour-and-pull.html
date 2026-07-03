@@ -1,0 +1,1120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Pour &amp; Pull</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Pour &amp; Pull" />
+  <meta name="theme-color" content="#241C12" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #root { height: 100%; }
+    body {
+      background: #FBF4E4;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-text-size-adjust: 100%;
+      overscroll-behavior: none;
+    }
+    #root { display: flex; flex-direction: column; }
+    input, select, textarea, button { font-family: inherit; }
+    ::-webkit-scrollbar { display: none; }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useCallback, useRef } = React;
+
+// Storage
+const KEYS = { recipes:"pp:recipes", beans:"pp:beans", templates:"pp:templates" };
+const store = {
+  get: k => { try { const v=localStorage.getItem(k); return v?JSON.parse(v):null; } catch{return null;} },
+  set: (k,v) => { try { localStorage.setItem(k,JSON.stringify(v)); } catch{} },
+};
+const uid = () => Math.random().toString(36).slice(2,10);
+
+// Seed
+const SEED_BEANS = [
+  { id:"yacuri-2026-06", name:"Yacuri", roaster:"June's Passport Coffee", origin:"Ecuador",
+    region:"Mayo-Chinchipe Basin, Loja", variety:"Sidra", altitude:"1300-1800m",
+    process:"Washed - spring water fermentation and controlled drying",
+    notes:"Palm sugar, golden delicious apple, peach tea", active:true },
+  { id:"sidamo-g1-goodman", name:"Sidamo G1 Bona Zuria Sedaka", roaster:"Goodman Roaster",
+    origin:"Ethiopia", region:"Sidamo", variety:"Heirloom", altitude:"1900m", process:"Natural",
+    notes:"Floral, strawberry, lychee, plum, honey, bright acidity, syrupy mouthfeel, long aftertaste", active:false },
+];
+const SEED_RECIPES = [
+  { id:uid(), beanId:"yacuri-2026-06", beanName:"Yacuri", method:"Espresso", temp:"hot",
+    grind:"27", dose:"18", yield:"36", water:"", iceWeight:"", time:"28", ratio:"1:2",
+    rating:5, notes:"Sweet, syrupy body. Apple brightness up front, peach tea lingers in the finish.",
+    date:"2026-06-18", templateName:"" },
+];
+const SEED_TEMPLATES = [
+  { id:"tpl-espresso", name:"Standard Espresso", method:"Espresso", temp:"hot",
+    grind:"27", dose:"18", yieldAmt:"36", water:"", time:"28",
+    instructions:"Purge group head. Warm portafilter. Dose 18g, tamp level. Pull 25-30s targeting 36g yield." },
+  { id:"tpl-v60", name:"Standard V60", method:"V60", temp:"hot",
+    grind:"22", dose:"15", yieldAmt:"", water:"250", time:"180",
+    instructions:"Rinse filter. Bloom 30g for 40s. Pour in 3 stages to 250g. Target 3:00 draw-down." },
+  { id:"tpl-chemex", name:"Standard Chemex", method:"Chemex", temp:"hot",
+    grind:"24", dose:"30", yieldAmt:"", water:"500", time:"240",
+    instructions:"Rinse thick filter. Bloom 60g for 45s. Pour slow circles to 500g. Target 4:00 draw-down." },
+  { id:"tpl-hoffmann-5pour", name:"James Hoffmann 5-Pour V60", method:"V60", temp:"hot",
+    grind:"22", dose:"15", yieldAmt:"", water:"250", time:"180",
+    instructions:"0:00 — Pour 50g bloom. | 0:45 — Pour 50g over ~10 sec (100g total). | 1:05 — Pour 50g over ~10 sec (150g total). | 1:25 — Pour 50g over ~10 sec (200g total). | 1:45 — Pour 50g over ~10 sec (250g total). | 1:55 — Gentle swirl. | Finish — Let drain. Target ~3:00 total." },
+  { id:"tpl-kasuya-10pour", name:"Tetsu Kasuya 10-Pour V60", method:"V60", temp:"hot",
+    grind:"22", dose:"20", yieldAmt:"", water:"300", time:"210",
+    instructions:"0:00 — 30g bloom. | 0:30 — Pour to 60g. Begin regular pours every 15s. | 0:45 — Pour to 90g. | 1:00 — Pour to 120g. | 1:15 — Pour to 150g. | 1:30 — Pour to 180g. | 1:45 — Pour to 210g. | 2:00 — Pour to 240g. | 2:15 — Pour to 270g. Bed may begin clogging slightly. | 2:30 — Pour to 300g. Final pour. | Finish — Allow drawdown. Target ~3:30 total." },
+];
+
+const METHODS = ["Espresso","Chemex","V60"];
+const METHOD_COLORS = { Espresso:"#C1481D", Chemex:"#5C6B3F", V60:"#2C3E50" };
+
+// Icons
+function Icon({ name, size=22, color="currentColor" }) {
+  const p = { width:size, height:size, viewBox:"0 0 24 24", fill:"none",
+    stroke:color, strokeWidth:1.7, strokeLinecap:"round", strokeLinejoin:"round" };
+  const icons = {
+    home:    <svg {...p}><path d="M3 9.5L12 3l9 6.5V20a1 1 0 01-1 1H5a1 1 0 01-1-1z"/><path d="M9 21V12h6v9"/></svg>,
+    log:     <svg {...p}><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>,
+    recipe:  <svg {...p}><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>,
+    bean:    <svg {...p}><path d="M12 3c4.5 1 7 5 7 9s-2.5 8-7 9c-4.5-1-7-5-7-9s2.5-8 7-9z"/><path d="M9 19c2-4 2-10 6-15"/></svg>,
+    espresso:<svg {...p}><path d="M5 9h12l-1.2 9.2A2 2 0 0113.8 20H9.2a2 2 0 01-2-1.8L6 9z"/><path d="M17 10.5h1.5a2 2 0 010 4H16.7"/><path d="M8 6.5c.3-1 1.4-1 1.4-2S8.5 3 8.8 2"/><path d="M12 6.5c.3-1 1.4-1 1.4-2S12.5 3 12.8 2"/></svg>,
+    chemex:  <svg {...p}><path d="M9 3h6l1 6-3.2 3.2v6.3a1.5 1.5 0 01-1.5 1.5h-.6a1.5 1.5 0 01-1.5-1.5v-6.3L8 9z"/><path d="M8.6 13.5h6.8"/></svg>,
+    v60:     <svg {...p}><path d="M5 5h14l-5.5 11.5v3a1 1 0 01-1 1h-1a1 1 0 01-1-1v-3z"/><path d="M9 9.5h6"/></svg>,
+    plus:    <svg {...p}><path d="M12 5v14M5 12h14"/></svg>,
+    close:   <svg {...p}><path d="M6 6l12 12M18 6L6 18"/></svg>,
+    star:    <svg {...p} strokeWidth={1.3}><path d="M12 3.5l2.5 5.6 6 .6-4.5 4 1.3 6-5.3-3.2-5.3 3.2 1.3-6-4.5-4 6-.6z"/></svg>,
+    compass: <svg {...p}><circle cx="12" cy="12" r="9"/><path d="M15 9l-2 6-4-2 2-6z"/></svg>,
+    drop:    <svg {...p}><path d="M12 3s6 7 6 11.5a6 6 0 11-12 0C6 10 12 3 12 3z"/></svg>,
+    scale:   <svg {...p}><path d="M12 3v18M5 7h14M5 7l-2 5a3.5 3.5 0 007 0L8 7zM19 7l-2 5a3.5 3.5 0 007 0L17 7z"/></svg>,
+    clock:   <svg {...p}><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg>,
+    timer:   <svg {...p}><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/><path d="M12 3v-1M12 3v-1M19.07 5.93l-.71-.71M5.64 5.22l-.71.71"/></svg>,
+    play:    <svg {...p}><polygon points="5 3 19 12 5 21 5 3" fill={color} stroke="none"/></svg>,
+    pause:   <svg {...p}><rect x="6" y="4" width="4" height="16" fill={color} stroke="none"/><rect x="14" y="4" width="4" height="16" fill={color} stroke="none"/></svg>,
+    reset:   <svg {...p}><path d="M3 12a9 9 0 109-9H3"/><path d="M3 3v6h6"/></svg>,
+  };
+  return icons[name] || null;
+}
+
+function MethodBadge({ method, size=36 }) {
+  const iconMap = { Espresso:"espresso", Chemex:"chemex", V60:"v60" };
+  const color = METHOD_COLORS[method] || "#C1481D";
+  return (
+    <div style={{ width:size, height:size, borderRadius:"50%", background:color, flexShrink:0,
+      display:"flex", alignItems:"center", justifyContent:"center" }}>
+      <Icon name={iconMap[method]||"bean"} size={size*0.48} color="#FBF4E4" />
+    </div>
+  );
+}
+
+function Stars({ value, onChange, readOnly }) {
+  return (
+    <div style={{ display:"flex", gap:4 }}>
+      {[1,2,3,4,5].map(n => (
+        <button key={n} type="button" disabled={readOnly} onClick={()=>onChange&&onChange(n)}
+          style={{ background:"none", border:"none", padding:4, cursor:readOnly?"default":"pointer",
+            WebkitTapHighlightColor:"transparent" }}>
+          <Icon name="star" size={22} color={n<=value?"#C1481D":"#E2D6BD"} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function formatDate(d) {
+  if (!d) return "";
+  try { return new Date(d+"T00:00:00").toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}); }
+  catch { return d; }
+}
+
+// UI primitives
+const S = {
+  input: {
+    width:"100%", border:"1px solid #E2D6BD", borderRadius:12, padding:"13px 14px",
+    fontSize:16, background:"#FBF4E4", color:"#241C12",
+    WebkitAppearance:"none", appearance:"none", outline:"none",
+    fontFamily:"system-ui,-apple-system,sans-serif",
+  },
+  label: {
+    display:"flex", flexDirection:"column", gap:6,
+    fontSize:11, fontWeight:700, color:"#6B5C40", letterSpacing:"0.07em",
+    textTransform:"uppercase", fontFamily:"system-ui,-apple-system,sans-serif",
+  },
+  btn: {
+    background:"#F2B705", color:"#241C12", border:"none", borderRadius:14,
+    padding:"15px", fontSize:16, fontWeight:700, cursor:"pointer", width:"100%",
+    fontFamily:"system-ui,-apple-system,sans-serif",
+  },
+  card: {
+    background:"#FFFDF8", border:"1px solid #E2D6BD", borderRadius:16, overflow:"hidden",
+  },
+};
+
+function Field({ label, children }) {
+  return <label style={S.label}>{label}{children}</label>;
+}
+function Row2({ children }) {
+  return <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>{children}</div>;
+}
+function FormStack({ children }) {
+  return <div style={{ display:"flex", flexDirection:"column", gap:14 }}>{children}</div>;
+}
+function TempToggle({ value, onChange }) {
+  return (
+    <div style={{ display:"flex", border:"1px solid #E2D6BD", borderRadius:12, overflow:"hidden" }}>
+      {[["hot","hot","#C1481D"],["iced","iced","#3A7DBF"]].map(([v,emoji,col]) => (
+        <button key={v} type="button" onClick={()=>onChange(v)} style={{
+          flex:1, padding:"13px 8px", border:"none", cursor:"pointer",
+          fontSize:15, fontWeight:600, fontFamily:"system-ui,-apple-system,sans-serif",
+          background:value===v?col:"#FBF4E4", color:value===v?"#FBF4E4":"#8A7B5E",
+        }}>{v==="hot"?"☕ Hot":"🧊 Iced"}</button>
+      ))}
+    </div>
+  );
+}
+
+// Bottom tab bar
+function TabBar({ view, setView, onLogTap }) {
+  const tabs = [
+    { id:"home", label:"Home", icon:"home" },
+    { id:"log", label:"Brew Log", icon:"log" },
+    { id:"timer", label:"Timer", icon:"timer" },
+    { id:"recipes", label:"Recipes", icon:"recipe" },
+    { id:"beans", label:"Beans", icon:"bean" },
+  ];
+  return (
+    <nav style={{
+      position:"fixed", bottom:0, left:0, right:0, zIndex:100,
+      background:"#241C12", borderTop:"1px solid #3A2E1E",
+      display:"flex", paddingBottom:"env(safe-area-inset-bottom)",
+    }}>
+      {tabs.map(t => {
+        const active = view===t.id;
+        return (
+          <button key={t.id}
+            onClick={()=> t.id==="log" ? onLogTap() : setView(t.id)}
+            style={{ flex:1, display:"flex", flexDirection:"column", alignItems:"center",
+              justifyContent:"center", gap:3, padding:"10px 0 8px",
+              background:"none", border:"none", cursor:"pointer",
+              color:active?"#F2B705":"#8A7B5E", WebkitTapHighlightColor:"transparent" }}>
+            <Icon name={t.icon} size={22} color={active?"#F2B705":"#8A7B5E"} />
+            <span style={{ fontSize:10, fontFamily:"system-ui,-apple-system,sans-serif",
+              fontWeight:active?700:400, letterSpacing:"0.02em" }}>{t.label}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+// Sheet modal (slides up from bottom)
+function Sheet({ title, onClose, children }) {
+  return (
+    <div style={{ position:"fixed", inset:0, zIndex:200,
+      background:"rgba(36,28,18,0.55)", display:"flex", alignItems:"flex-end" }}
+      onClick={onClose}>
+      <div style={{ background:"#FFFDF8", borderRadius:"20px 20px 0 0", width:"100%",
+        maxHeight:"93vh", overflowY:"auto",
+        paddingBottom:"calc(env(safe-area-inset-bottom) + 24px)" }}
+        onClick={e=>e.stopPropagation()}>
+        <div style={{ display:"flex", justifyContent:"center", padding:"12px 0 4px" }}>
+          <div style={{ width:36, height:4, borderRadius:2, background:"#E2D6BD" }} />
+        </div>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center",
+          padding:"4px 20px 16px" }}>
+          <span style={{ fontSize:21, fontWeight:700, fontFamily:"Georgia,serif" }}>{title}</span>
+          <button onClick={onClose} style={{ background:"none", border:"none",
+            cursor:"pointer", color:"#8A7B5E", padding:6 }}>
+            <Icon name="close" size={20} />
+          </button>
+        </div>
+        <div style={{ padding:"0 20px" }}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+// Brew card (expandable)
+function BrewCard({ recipe, onDelete }) {
+  const [open, setOpen] = useState(false);
+  const meta = { Espresso:"clicks", Chemex:"clicks (DF54)", V60:"clicks (DF54)" };
+  return (
+    <div style={{ ...S.card, marginBottom:10 }}>
+      <button type="button" onClick={()=>setOpen(!open)} style={{
+        width:"100%", background:"none", border:"none", cursor:"pointer",
+        padding:"14px 16px", textAlign:"left", WebkitTapHighlightColor:"transparent" }}>
+        <div style={{ display:"flex", alignItems:"center", gap:12 }}>
+          <MethodBadge method={recipe.method} size={40} />
+          <div style={{ flex:1, minWidth:0 }}>
+            <div style={{ display:"flex", alignItems:"center", gap:6, flexWrap:"wrap", marginBottom:3 }}>
+              <span style={{ fontWeight:700, fontSize:15, fontFamily:"Georgia,serif" }}>{recipe.method}</span>
+              {recipe.temp && <span style={{ fontSize:11, fontWeight:700, padding:"2px 7px", borderRadius:999,
+                background:recipe.temp==="iced"?"#DDF0FF":"#FDE8DF",
+                color:recipe.temp==="iced"?"#2260A0":"#C1481D",
+                fontFamily:"system-ui,-apple-system,sans-serif" }}>
+                {recipe.temp==="iced"?"🧊 Iced":"☕ Hot"}</span>}
+              {recipe.templateName && <span style={{ fontSize:11, fontWeight:600, padding:"2px 7px",
+                borderRadius:999, background:"#EEF2E6", color:"#5C6B3F",
+                fontFamily:"system-ui,-apple-system,sans-serif" }}>📋 {recipe.templateName}</span>}
+            </div>
+            <div style={{ fontSize:12, color:"#8A7B5E", fontFamily:"system-ui,-apple-system,sans-serif" }}>
+              {recipe.beanName} · {formatDate(recipe.date)}
+            </div>
+          </div>
+          <div style={{ display:"flex", flexDirection:"column", alignItems:"flex-end", gap:4, flexShrink:0 }}>
+            <Stars value={recipe.rating||0} readOnly />
+            <div style={{ transform:open?"rotate(90deg)":"none", transition:"transform 0.2s" }}>
+              <Icon name="chevron" size={16} color="#8A7B5E" />
+            </div>
+          </div>
+        </div>
+      </button>
+      {open && (
+        <div style={{ padding:"0 16px 14px", borderTop:"1px solid #F0E8D0" }}>
+          <div style={{ display:"flex", flexWrap:"wrap", gap:8, margin:"10px 0",
+            fontFamily:"system-ui,-apple-system,sans-serif", fontSize:13, color:"#4A3F2C" }}>
+            {recipe.grind && <span><strong>{recipe.grind}</strong> {meta[recipe.method]||"grind"}</span>}
+            {recipe.dose && <span>{recipe.dose}g dose</span>}
+            {recipe.yield && <span>{recipe.yield}g yield</span>}
+            {recipe.water && <span>{recipe.water}g water</span>}
+            {recipe.iceWeight && <span>{recipe.iceWeight}g ice</span>}
+            {recipe.ratio && <span style={{ color:"#C1481D", fontWeight:700 }}>{recipe.ratio}</span>}
+            {recipe.time && <span>{recipe.time}s</span>}
+          </div>
+          {recipe.notes && <p style={{ fontSize:14, color:"#4A3F2C", lineHeight:1.55,
+            fontFamily:"Georgia,serif", marginBottom:10 }}>{recipe.notes}</p>}
+          <button onClick={onDelete} style={{ background:"none", border:"1px solid #E2D6BD",
+            borderRadius:8, padding:"7px 14px", fontSize:12, color:"#8A7B5E", cursor:"pointer",
+            fontFamily:"system-ui,-apple-system,sans-serif" }}>Remove entry</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Template card
+function TemplateCard({ tpl, onDelete, onUse }) {
+  return (
+    <div style={{ ...S.card, padding:"16px", marginBottom:10 }}>
+      <div style={{ display:"flex", alignItems:"flex-start", justifyContent:"space-between", marginBottom:8 }}>
+        <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+          <MethodBadge method={tpl.method} size={36} />
+          <div>
+            <div style={{ fontWeight:700, fontSize:16, fontFamily:"Georgia,serif" }}>{tpl.name}</div>
+            {tpl.temp && <span style={{ fontSize:11, fontWeight:700, padding:"2px 7px", borderRadius:999,
+              background:tpl.temp==="iced"?"#DDF0FF":"#FDE8DF",
+              color:tpl.temp==="iced"?"#2260A0":"#C1481D",
+              fontFamily:"system-ui,-apple-system,sans-serif", display:"inline-block", marginTop:3 }}>
+              {tpl.temp==="iced"?"🧊 Iced":"☕ Hot"}</span>}
+          </div>
+        </div>
+        <button onClick={onDelete} style={{ background:"none", border:"none", cursor:"pointer",
+          color:"#8A7B5E", padding:4, opacity:0.5 }}><Icon name="close" size={15} /></button>
+      </div>
+      <div style={{ display:"flex", flexWrap:"wrap", gap:8, marginBottom:10,
+        fontFamily:"system-ui,-apple-system,sans-serif", fontSize:13, color:"#4A3F2C" }}>
+        {tpl.grind && <span><strong>{tpl.grind}</strong> grind</span>}
+        {tpl.dose && <span>{tpl.dose}g dose</span>}
+        {tpl.yieldAmt && <span>{tpl.yieldAmt}g yield</span>}
+        {tpl.water && <span>{tpl.water}g water</span>}
+        {tpl.time && <span>{tpl.time}s</span>}
+        {tpl.dose&&(tpl.yieldAmt||tpl.water) &&
+          <span style={{ color:"#C1481D", fontWeight:700 }}>
+            1:{Math.round(parseFloat(tpl.yieldAmt||tpl.water)/parseFloat(tpl.dose))}
+          </span>}
+      </div>
+      {tpl.instructions && <p style={{ fontSize:13, color:"#4A3F2C", lineHeight:1.5, marginBottom:12,
+        borderLeft:"3px solid #E2D6BD", paddingLeft:10,
+        fontFamily:"system-ui,-apple-system,sans-serif" }}>{tpl.instructions}</p>}
+      <button onClick={onUse} style={{ background:"none", border:"none", color:"#C1481D",
+        fontWeight:700, fontSize:13, cursor:"pointer", fontFamily:"system-ui,-apple-system,sans-serif" }}>
+        Use this recipe →</button>
+    </div>
+  );
+}
+
+// ── Pages ────────────────────────────────────────────────────────────────────
+const TAB_H = "calc(env(safe-area-inset-bottom) + 66px)";
+
+function PageWrap({ children, padTop }) {
+  return (
+    <div style={{ flex:1, overflowY:"auto", overflowX:"hidden",
+      paddingTop: padTop || 0, paddingBottom: TAB_H, WebkitOverflowScrolling:"touch" }}>
+      {children}
+    </div>
+  );
+}
+
+function HomePage({ recipes, beans, setView, setShowLog }) {
+  const ab = beans.find(b=>b.active)||beans[0];
+  const best = [...recipes].filter(r=>r.method==="Espresso").sort((a,b)=>(b.rating||0)-(a.rating||0))[0];
+  return (
+    <PageWrap>
+      {/* Hero */}
+      <div style={{ background:"#C1481D", color:"#FBF4E4", position:"relative", overflow:"hidden" }}>
+        <div style={{ position:"absolute", inset:0, opacity:0.1,
+          backgroundImage:"radial-gradient(circle,#FBF4E4 1px,transparent 1px)",
+          backgroundSize:"14px 14px", pointerEvents:"none" }} />
+        <div style={{ position:"relative", padding:"32px 20px 28px" }}>
+          <div style={{ display:"inline-flex", alignItems:"center", gap:5, marginBottom:12,
+            background:"rgba(251,244,228,0.15)", borderRadius:999, padding:"5px 12px",
+            fontSize:11, textTransform:"uppercase", letterSpacing:"0.12em",
+            fontFamily:"system-ui,-apple-system,sans-serif" }}>
+            <Icon name="compass" size={11} color="#FBF4E4" /> Currently dialing in
+          </div>
+          <h1 style={{ fontSize:40, fontWeight:700, fontFamily:"Georgia,serif",
+            margin:"0 0 6px", lineHeight:1.1 }}>{ab ? ab.name : "Add a bean"}</h1>
+          {ab && <p style={{ fontSize:14, color:"#FCEAD8", margin:"0 0 6px",
+            fontFamily:"system-ui,-apple-system,sans-serif" }}>{ab.roaster} · {ab.origin}</p>}
+          {ab?.notes && <p style={{ fontStyle:"italic", fontSize:14, color:"#FCEAD8",
+            margin:"0 0 20px", fontFamily:"Georgia,serif" }}>"{ab.notes}"</p>}
+          {best && (
+            <div style={{ background:"rgba(36,28,18,0.25)", border:"1px solid rgba(251,244,228,0.2)",
+              borderRadius:14, padding:"13px 16px", marginBottom:20, display:"inline-block" }}>
+              <div style={{ fontSize:11, textTransform:"uppercase", letterSpacing:"0.1em",
+                color:"#F0D7C0", marginBottom:5, fontFamily:"system-ui,-apple-system,sans-serif" }}>
+                Best espresso dial-in
+              </div>
+              <div style={{ display:"flex", alignItems:"baseline", gap:6, flexWrap:"wrap",
+                fontFamily:"system-ui,-apple-system,sans-serif" }}>
+                <span style={{ fontSize:38, fontWeight:700 }}>{best.grind}</span>
+                <span style={{ color:"#F0D7C0", fontSize:12 }}>clicks</span>
+                <span style={{ color:"#E0A380" }}>·</span>
+                <span style={{ fontSize:14 }}>{best.dose}g in {best.yield}g out</span>
+                {best.time && <><span style={{ color:"#E0A380" }}>·</span>
+                  <span style={{ fontSize:14 }}>{best.time}s</span></>}
+              </div>
+            </div>
+          )}
+          <button onClick={()=>setShowLog(true)} style={{
+            background:"#F2B705", color:"#241C12", border:"none", borderRadius:999,
+            padding:"13px 22px", fontSize:15, fontWeight:700,
+            display:"flex", alignItems:"center", gap:8, cursor:"pointer",
+            fontFamily:"system-ui,-apple-system,sans-serif",
+          }}><Icon name="plus" size={16} color="#241C12" /> Log a new brew</button>
+        </div>
+      </div>
+
+      {/* Gear */}
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, padding:"16px 16px 0" }}>
+        {[["Breville Bambino Plus","Espresso","espresso"],
+          ["DF54","Grinder","bean"],
+          ["Chemex","Pourover","chemex"],
+          ["V60","Pourover","v60"]].map(([n,d,ic])=>(
+          <div key={n} style={{ background:"#FFFDF8", border:"1px solid #E2D6BD",
+            borderRadius:12, padding:"12px", display:"flex", alignItems:"center", gap:10 }}>
+            <div style={{ width:32, height:32, borderRadius:"50%", background:"#241C12",
+              display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
+              <Icon name={ic} size={16} color="#FBF4E4" />
+            </div>
+            <div>
+              <div style={{ fontWeight:700, fontSize:13, fontFamily:"system-ui,-apple-system,sans-serif" }}>{n}</div>
+              <div style={{ fontSize:11, color:"#8A7B5E", fontFamily:"system-ui,-apple-system,sans-serif" }}>{d}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Tips */}
+      <div style={{ padding:"20px 16px 0" }}>
+        <h2 style={{ fontSize:22, fontWeight:700, fontFamily:"Georgia,serif", marginBottom:12 }}>Field notes</h2>
+        {[
+          { title:"Espresso", color:"#C1481D", tips:[
+            {ic:"scale",t:"18g dose, 1:2 ratio. Lock in grind before touching ratio."},
+            {ic:"clock",t:"25-30s target. Faster = go finer. Slower = go coarser."},
+            {ic:"drop", t:"Warm portafilter first. Cold basket pulls fast and thin."},
+            {ic:"bean", t:"Light washed lots like Sidra reward a slightly longer pull."},
+          ]},
+          { title:"Pourover (Chemex + V60)", color:"#5C6B3F", tips:[
+            {ic:"scale",t:"Start 1:16. Go 1:15 for body, 1:17 to highlight fruit."},
+            {ic:"drop", t:"Bloom with 2x coffee weight, 30-45s. Pour slow after."},
+            {ic:"chemex",t:"Chemex's thick filter sharpens clarity and highlights tea notes."},
+            {ic:"clock",t:"Rinse filter first — removes papery taste, preheats vessel."},
+          ]},
+        ].map(s=>(
+          <div key={s.title} style={{ background:"#FFFDF8", border:"1px solid #E2D6BD",
+            borderTop:`4px solid ${s.color}`, borderRadius:14, padding:"16px", marginBottom:12 }}>
+            <h3 style={{ fontSize:15, fontWeight:700, fontFamily:"Georgia,serif", marginBottom:10 }}>{s.title}</h3>
+            {s.tips.map((tp,i)=>(
+              <div key={i} style={{ display:"flex", gap:9, marginBottom:9, alignItems:"flex-start" }}>
+                <div style={{ flexShrink:0, marginTop:1 }}><Icon name={tp.ic} size={13} color="#8A7B5E" /></div>
+                <span style={{ fontSize:13, lineHeight:1.5, color:"#3A3022",
+                  fontFamily:"system-ui,-apple-system,sans-serif" }}>{tp.t}</span>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+
+      {/* Recent */}
+      <div style={{ padding:"20px 16px 0" }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12 }}>
+          <h2 style={{ fontSize:22, fontWeight:700, fontFamily:"Georgia,serif" }}>Recent brews</h2>
+          <button onClick={()=>setView("log")} style={{ background:"none", border:"none", color:"#C1481D",
+            fontWeight:700, fontSize:13, cursor:"pointer", fontFamily:"system-ui,-apple-system,sans-serif" }}>
+            View all →</button>
+        </div>
+        {recipes.slice(0,3).map(r=><BrewCard key={r.id} recipe={r} onDelete={()=>{}} />)}
+        {!recipes.length && <p style={{ color:"#8A7B5E", fontStyle:"italic",
+          fontFamily:"system-ui,-apple-system,sans-serif", fontSize:14 }}>No brews logged yet.</p>}
+      </div>
+    </PageWrap>
+  );
+}
+
+function LogPage({ recipes, beans, templates, onDelete, setShowLog }) {
+  const [filter, setFilter] = useState("All");
+  const filtered = filter==="All" ? recipes
+    : filter==="🧊 Iced" ? recipes.filter(r=>r.temp==="iced")
+    : filter==="☕ Hot"  ? recipes.filter(r=>r.temp==="hot"||!r.temp)
+    : recipes.filter(r=>r.method===filter);
+  return (
+    <PageWrap>
+      <div style={{ padding:"24px 16px 0" }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:14 }}>
+          <div>
+            <h1 style={{ fontSize:30, fontWeight:700, fontFamily:"Georgia,serif" }}>Brew Log</h1>
+            <p style={{ fontSize:13, color:"#8A7B5E", fontFamily:"system-ui,-apple-system,sans-serif" }}>Every brew and the variables behind it.</p>
+          </div>
+          <button onClick={()=>setShowLog(true)} style={{
+            background:"#F2B705", color:"#241C12", border:"none", borderRadius:999,
+            padding:"10px 16px", fontSize:13, fontWeight:700, flexShrink:0,
+            display:"flex", alignItems:"center", gap:6, cursor:"pointer",
+            fontFamily:"system-ui,-apple-system,sans-serif",
+          }}><Icon name="plus" size={14} color="#241C12" /> New</button>
+        </div>
+        <div style={{ display:"flex", gap:8, overflowX:"auto", paddingBottom:12,
+          WebkitOverflowScrolling:"touch", marginBottom:4 }}>
+          {["All",...METHODS,"🧊 Iced","☕ Hot"].map(f=>(
+            <button key={f} onClick={()=>setFilter(f)} style={{
+              flexShrink:0, padding:"8px 14px", borderRadius:999, fontSize:13, cursor:"pointer",
+              border:"1px solid", fontFamily:"system-ui,-apple-system,sans-serif", fontWeight:500,
+              borderColor:filter===f?"#241C12":"#E2D6BD",
+              background:filter===f?"#241C12":"#FFFDF8",
+              color:filter===f?"#FBF4E4":"#241C12",
+            }}>{f}</button>
+          ))}
+        </div>
+        {filtered.map(r=><BrewCard key={r.id} recipe={r} onDelete={()=>onDelete(r.id)} />)}
+        {!filtered.length && <p style={{ color:"#8A7B5E", fontStyle:"italic", paddingTop:20,
+          fontFamily:"system-ui,-apple-system,sans-serif", fontSize:14 }}>No entries for this filter.</p>}
+      </div>
+    </PageWrap>
+  );
+}
+
+function RecipesPage({ templates, onDelete, onAdd, setView, setShowLog }) {
+  return (
+    <PageWrap>
+      <div style={{ padding:"24px 16px 0" }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:16 }}>
+          <div>
+            <h1 style={{ fontSize:30, fontWeight:700, fontFamily:"Georgia,serif" }}>Recipes</h1>
+            <p style={{ fontSize:13, color:"#8A7B5E", fontFamily:"system-ui,-apple-system,sans-serif" }}>Saved brew templates.</p>
+          </div>
+          <button onClick={onAdd} style={{
+            background:"#F2B705", color:"#241C12", border:"none", borderRadius:999,
+            padding:"10px 16px", fontSize:13, fontWeight:700, flexShrink:0,
+            display:"flex", alignItems:"center", gap:6, cursor:"pointer",
+            fontFamily:"system-ui,-apple-system,sans-serif",
+          }}><Icon name="plus" size={14} color="#241C12" /> New</button>
+        </div>
+        {METHODS.map(m=>{
+          const grp = templates.filter(t=>t.method===m);
+          if (!grp.length) return null;
+          return (
+            <div key={m} style={{ marginBottom:20 }}>
+              <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:10 }}>
+                <MethodBadge method={m} size={28} />
+                <span style={{ fontWeight:700, fontSize:16, fontFamily:"Georgia,serif" }}>{m}</span>
+              </div>
+              {grp.map(t=><TemplateCard key={t.id} tpl={t}
+                onDelete={()=>onDelete(t.id)}
+                onUse={()=>{ setShowLog(true); setView("log"); }} />)}
+            </div>
+          );
+        })}
+        {!templates.length && <p style={{ color:"#8A7B5E", fontStyle:"italic", paddingTop:20,
+          fontFamily:"system-ui,-apple-system,sans-serif", fontSize:14 }}>No recipes yet. Create your first above.</p>}
+      </div>
+    </PageWrap>
+  );
+}
+
+function BeansPage({ beans, onAdd, onSetActive, onDelete }) {
+  return (
+    <PageWrap>
+      <div style={{ padding:"24px 16px 0" }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:16 }}>
+          <div>
+            <h1 style={{ fontSize:30, fontWeight:700, fontFamily:"Georgia,serif" }}>Beans</h1>
+            <p style={{ fontSize:13, color:"#8A7B5E", fontFamily:"system-ui,-apple-system,sans-serif" }}>What's in rotation, and what's come before.</p>
+          </div>
+          <button onClick={onAdd} style={{
+            background:"#F2B705", color:"#241C12", border:"none", borderRadius:999,
+            padding:"10px 16px", fontSize:13, fontWeight:700, flexShrink:0,
+            display:"flex", alignItems:"center", gap:6, cursor:"pointer",
+            fontFamily:"system-ui,-apple-system,sans-serif",
+          }}><Icon name="plus" size={14} color="#241C12" /> Add bean</button>
+        </div>
+        {beans.map(b=>(
+          <div key={b.id} style={{ ...S.card, padding:"16px", marginBottom:12, position:"relative",
+            borderColor:b.active?"#C1481D":"#E2D6BD" }}>
+            {b.active && <div style={{ position:"absolute", top:-10, left:16,
+              background:"#C1481D", color:"#FBF4E4", fontSize:10, fontWeight:700,
+              textTransform:"uppercase", letterSpacing:"0.08em", padding:"4px 10px", borderRadius:999,
+              fontFamily:"system-ui,-apple-system,sans-serif" }}>Active bag</div>}
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start",
+              marginTop:b.active?6:0 }}>
+              <h3 style={{ fontSize:18, fontWeight:700, fontFamily:"Georgia,serif",
+                flex:1, marginRight:8 }}>{b.name}</h3>
+              <div style={{ display:"flex", gap:6, alignItems:"center", flexShrink:0 }}>
+                {!b.active && (
+                  <button onClick={()=>onSetActive(b.id)} style={{
+                    background:"none", border:"1px solid #E2D6BD", color:"#8A7B5E",
+                    padding:"4px 10px", borderRadius:999, fontSize:11, fontWeight:700,
+                    cursor:"pointer", textTransform:"uppercase", letterSpacing:"0.06em",
+                    fontFamily:"system-ui,-apple-system,sans-serif",
+                  }}>Set active</button>
+                )}
+                <button onClick={()=>onDelete(b.id)} style={{ background:"none", border:"none",
+                  cursor:"pointer", color:"#8A7B5E", opacity:0.5, padding:4 }}>
+                  <Icon name="close" size={14} /></button>
+              </div>
+            </div>
+            <p style={{ fontSize:12, color:"#8A7B5E", margin:"2px 0 10px",
+              fontFamily:"system-ui,-apple-system,sans-serif" }}>{b.roaster}</p>
+            <div style={{ fontSize:13, color:"#4A3F2C", fontFamily:"system-ui,-apple-system,sans-serif" }}>
+              {b.origin && <div style={{ display:"flex", gap:6, alignItems:"center", marginBottom:4 }}>
+                <Icon name="compass" size={12} color="#8A7B5E" />{b.origin}{b.region?` — ${b.region}`:""}</div>}
+              {b.variety && <div style={{ display:"flex", gap:6, alignItems:"center", marginBottom:4 }}>
+                <Icon name="bean" size={12} color="#8A7B5E" />{b.variety}{b.altitude?` · ${b.altitude}`:""}</div>}
+              {b.process && <p style={{ color:"#8A7B5E", fontSize:12, margin:"4px 0" }}>{b.process}</p>}
+            </div>
+            {b.notes && <p style={{ fontStyle:"italic", fontSize:14, color:"#C1481D",
+              margin:"8px 0 0", fontFamily:"Georgia,serif" }}>"{b.notes}"</p>}
+          </div>
+        ))}
+        {!beans.length && <p style={{ color:"#8A7B5E", fontStyle:"italic", paddingTop:20,
+          fontFamily:"system-ui,-apple-system,sans-serif", fontSize:14 }}>No beans added yet.</p>}
+      </div>
+    </PageWrap>
+  );
+}
+
+// ── Forms ────────────────────────────────────────────────────────────────────
+function LogForm({ beans, templates, onSave }) {
+  const ab = beans.find(b=>b.active)||beans[0];
+  const [templateId,setTplId]=useState(""); const [method,setMethod]=useState("Espresso");
+  const [temp,setTemp]=useState("hot"); const [beanId,setBeanId]=useState(ab?.id||"");
+  const [grind,setGrind]=useState(""); const [dose,setDose]=useState("");
+  const [yld,setYld]=useState(""); const [water,setWater]=useState("");
+  const [ice,setIce]=useState(""); const [time,setTime]=useState("");
+  const [rating,setRating]=useState(4); const [notes,setNotes]=useState("");
+  const [date,setDate]=useState(()=>new Date().toISOString().slice(0,10));
+  const isEsp = method==="Espresso";
+  const ratio = isEsp&&dose&&yld ? `1:${(parseFloat(yld)/parseFloat(dose)).toFixed(1)}`
+    : !isEsp&&dose&&water ? `1:${(parseFloat(water)/parseFloat(dose)).toFixed(0)}` : "";
+  const applyTpl = id => {
+    setTplId(id); const t=templates.find(t=>t.id===id); if(!t) return;
+    setMethod(t.method); if(t.temp) setTemp(t.temp); if(t.grind) setGrind(t.grind);
+    if(t.dose) setDose(t.dose); if(t.yieldAmt) setYld(t.yieldAmt);
+    if(t.water) setWater(t.water); if(t.time) setTime(t.time);
+  };
+  const tpl = templates.find(t=>t.id===templateId);
+  const submit = e => {
+    e.preventDefault();
+    const bean=beans.find(b=>b.id===beanId);
+    onSave({ beanId, beanName:bean?.name||"", templateId, templateName:tpl?.name||"",
+      method, temp, grind, dose, yield:isEsp?yld:"", water:!isEsp?water:"",
+      iceWeight:temp==="iced"?ice:"", time, ratio, rating, notes, date });
+  };
+  return (
+    <form onSubmit={submit}>
+      <FormStack>
+        <Field label="Start from a recipe (optional)">
+          <select style={S.input} value={templateId} onChange={e=>applyTpl(e.target.value)}>
+            <option value="">— None —</option>
+            {METHODS.map(m=>{ const g=templates.filter(t=>t.method===m); if(!g.length) return null;
+              return <optgroup key={m} label={m}>{g.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>; })}
+          </select>
+        </Field>
+        {tpl?.instructions && <div style={{ background:"#F5EDD8", borderRadius:10, padding:"10px 12px",
+          fontSize:13, color:"#4A3F2C", lineHeight:1.5, fontFamily:"system-ui,-apple-system,sans-serif" }}>
+          📋 {tpl.instructions}</div>}
+        <div style={{ borderTop:"1px dashed #E2D6BD" }} />
+        <Row2>
+          <Field label="Method">
+            <select style={S.input} value={method} onChange={e=>{setMethod(e.target.value);setTplId("");}}>
+              {METHODS.map(m=><option key={m} value={m}>{m}</option>)}
+            </select>
+          </Field>
+          <Field label="Bean">
+            <select style={S.input} value={beanId} onChange={e=>setBeanId(e.target.value)}>
+              {beans.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </Field>
+        </Row2>
+        <Field label="Temperature"><TempToggle value={temp} onChange={setTemp} /></Field>
+        <Row2>
+          <Field label={`Grind (${isEsp?"clicks":"clicks (DF54)"})`}>
+            <input style={S.input} type="text" inputMode="decimal" value={grind}
+              onChange={e=>setGrind(e.target.value)} placeholder="27" required />
+          </Field>
+          <Field label="Date">
+            <input style={S.input} type="date" value={date} onChange={e=>setDate(e.target.value)} />
+          </Field>
+        </Row2>
+        <Row2>
+          <Field label="Dose (g)">
+            <input style={S.input} type="text" inputMode="decimal" value={dose}
+              onChange={e=>setDose(e.target.value)} placeholder="18" />
+          </Field>
+          {isEsp
+            ? <Field label="Yield (g)"><input style={S.input} type="text" inputMode="decimal" value={yld} onChange={e=>setYld(e.target.value)} placeholder="36" /></Field>
+            : <Field label="Water (g)"><input style={S.input} type="text" inputMode="decimal" value={water} onChange={e=>setWater(e.target.value)} placeholder="250" /></Field>}
+        </Row2>
+        <Row2>
+          <Field label="Time (s)">
+            <input style={S.input} type="text" inputMode="numeric" value={time}
+              onChange={e=>setTime(e.target.value)} placeholder={isEsp?"28":"180"} />
+          </Field>
+          <Field label="Ratio">
+            <div style={{ ...S.input, color:"#C1481D", fontWeight:700 }}>{ratio||"—"}</div>
+          </Field>
+        </Row2>
+        {temp==="iced" && <Field label="Ice weight (g)">
+          <input style={S.input} type="text" inputMode="decimal" value={ice}
+            onChange={e=>setIce(e.target.value)} placeholder="100" />
+        </Field>}
+        <Field label="Rating"><Stars value={rating} onChange={setRating} /></Field>
+        <Field label="Tasting notes">
+          <textarea style={{...S.input,resize:"none"}} rows={3} value={notes}
+            onChange={e=>setNotes(e.target.value)}
+            placeholder="Sweetness, acidity, body, what you'd change…" />
+        </Field>
+        <button type="submit" style={S.btn}>Save brew</button>
+      </FormStack>
+    </form>
+  );
+}
+
+function BeanForm({ onSave }) {
+  const [name,setName]=useState(""); const [roaster,setRoaster]=useState("");
+  const [origin,setOrigin]=useState(""); const [region,setRegion]=useState("");
+  const [variety,setVariety]=useState(""); const [altitude,setAltitude]=useState("");
+  const [process,setProcess]=useState(""); const [notes,setNotes]=useState("");
+  const [active,setActive]=useState(false);
+  const submit=e=>{e.preventDefault();onSave({name,roaster,origin,region,variety,altitude,process,notes,active});};
+  return (
+    <form onSubmit={submit}>
+      <FormStack>
+        <Row2>
+          <Field label="Name *"><input style={S.input} value={name} onChange={e=>setName(e.target.value)} placeholder="Yacuri" required /></Field>
+          <Field label="Roaster"><input style={S.input} value={roaster} onChange={e=>setRoaster(e.target.value)} placeholder="June's Passport" /></Field>
+        </Row2>
+        <Row2>
+          <Field label="Origin"><input style={S.input} value={origin} onChange={e=>setOrigin(e.target.value)} placeholder="Ecuador" /></Field>
+          <Field label="Region"><input style={S.input} value={region} onChange={e=>setRegion(e.target.value)} placeholder="Mayo-Chinchipe" /></Field>
+        </Row2>
+        <Row2>
+          <Field label="Variety"><input style={S.input} value={variety} onChange={e=>setVariety(e.target.value)} placeholder="Sidra" /></Field>
+          <Field label="Altitude"><input style={S.input} value={altitude} onChange={e=>setAltitude(e.target.value)} placeholder="1300-1800m" /></Field>
+        </Row2>
+        <Field label="Process"><input style={S.input} value={process} onChange={e=>setProcess(e.target.value)} placeholder="Washed, Natural, Honey…" /></Field>
+        <Field label="Tasting notes"><input style={S.input} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Peach tea, golden apple…" /></Field>
+        <label style={{ display:"flex", alignItems:"center", gap:12,
+          fontFamily:"system-ui,-apple-system,sans-serif", fontSize:15, color:"#241C12" }}>
+          <input type="checkbox" checked={active} onChange={e=>setActive(e.target.checked)}
+            style={{ width:20, height:20, accentColor:"#C1481D" }} />
+          Set as active bag
+        </label>
+        <button type="submit" style={S.btn}>Save bean</button>
+      </FormStack>
+    </form>
+  );
+}
+
+function TemplateForm({ onSave }) {
+  const [name,setName]=useState(""); const [method,setMethod]=useState("Espresso");
+  const [temp,setTemp]=useState("hot"); const [grind,setGrind]=useState("");
+  const [dose,setDose]=useState(""); const [yld,setYld]=useState("");
+  const [water,setWater]=useState(""); const [time,setTime]=useState("");
+  const [instructions,setInstructions]=useState("");
+  const isEsp=method==="Espresso";
+  const submit=e=>{e.preventDefault();
+    onSave({name,method,temp,grind,dose,yieldAmt:isEsp?yld:"",water:!isEsp?water:"",time,instructions});};
+  return (
+    <form onSubmit={submit}>
+      <FormStack>
+        <Field label="Recipe name *"><input style={S.input} value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Iced Espresso Tonic" required /></Field>
+        <Field label="Method">
+          <select style={S.input} value={method} onChange={e=>setMethod(e.target.value)}>
+            {METHODS.map(m=><option key={m} value={m}>{m}</option>)}
+          </select>
+        </Field>
+        <Field label="Temperature"><TempToggle value={temp} onChange={setTemp} /></Field>
+        <Row2>
+          <Field label={`Grind (${isEsp?"clicks":"clicks (DF54)"})`}><input style={S.input} type="text" inputMode="decimal" value={grind} onChange={e=>setGrind(e.target.value)} placeholder="27" /></Field>
+          <Field label="Dose (g)"><input style={S.input} type="text" inputMode="decimal" value={dose} onChange={e=>setDose(e.target.value)} placeholder="18" /></Field>
+        </Row2>
+        <Row2>
+          {isEsp
+            ? <Field label="Yield (g)"><input style={S.input} type="text" inputMode="decimal" value={yld} onChange={e=>setYld(e.target.value)} placeholder="36" /></Field>
+            : <Field label="Water (g)"><input style={S.input} type="text" inputMode="decimal" value={water} onChange={e=>setWater(e.target.value)} placeholder="250" /></Field>}
+          <Field label="Time (s)"><input style={S.input} type="text" inputMode="numeric" value={time} onChange={e=>setTime(e.target.value)} placeholder={isEsp?"28":"180"} /></Field>
+        </Row2>
+        <Field label="Instructions">
+          <textarea style={{...S.input,resize:"none"}} rows={4} value={instructions}
+            onChange={e=>setInstructions(e.target.value)} placeholder="Bloom, pour stages, timing…" />
+        </Field>
+        <button type="submit" style={S.btn}>Save recipe</button>
+      </FormStack>
+    </form>
+  );
+}
+
+// ── Timer helpers ─────────────────────────────────────────────────────────────
+function parseSteps(tpl) {
+  if (!tpl) return [];
+  // Parse pipe-separated instructions like "0:00 — Pour 50g | 0:45 — Pour 50g"
+  const raw = tpl.instructions || "";
+  const parts = raw.split("|").map(s=>s.trim()).filter(Boolean);
+  return parts.map((part, i) => {
+    // Try to extract timestamp like "0:00", "1:45", "Finish"
+    const timeMatch = part.match(/^(\d+):(\d+)/);
+    const finishMatch = /^finish/i.test(part);
+    let atSec = null;
+    if (timeMatch) atSec = parseInt(timeMatch[1])*60 + parseInt(timeMatch[2]);
+    const label = part.replace(/^\d+:\d+\s*[—-]\s*/, "").replace(/^finish\s*[—-]\s*/i, "").trim();
+    return { id:i, label, atSec, finish: finishMatch };
+  });
+}
+
+function fmtTime(s) {
+  const m = Math.floor(s/60), sec = s%60;
+  return `${m}:${String(sec).padStart(2,"0")}`;
+}
+
+// ── Timer Page ────────────────────────────────────────────────────────────────
+function TimerPage({ templates }) {
+  const [selectedId, setSelectedId] = useState(templates[0]?.id || "");
+  const [elapsed, setElapsed] = useState(0);
+  const [running, setRunning] = useState(false);
+  const [done, setDone] = useState(false);
+  const intervalRef = useRef(null);
+  const startTimeRef = useRef(null);
+  const baseElapsedRef = useRef(0);
+
+  const tpl = templates.find(t=>t.id===selectedId) || templates[0];
+  const steps = parseSteps(tpl);
+  const totalSec = tpl ? (parseInt(tpl.time)||180) : 180;
+
+  // Find current active step
+  const timedSteps = steps.filter(s=>s.atSec!==null);
+  const activeStepIdx = timedSteps.reduce((acc,s,i)=> s.atSec<=elapsed ? i : acc, -1);
+
+  useEffect(()=>{
+    if (running) {
+      startTimeRef.current = Date.now();
+      intervalRef.current = setInterval(()=>{
+        const newElapsed = baseElapsedRef.current + Math.floor((Date.now()-startTimeRef.current)/1000);
+        setElapsed(newElapsed);
+        if (newElapsed >= totalSec) { clearInterval(intervalRef.current); setRunning(false); setDone(true); }
+      }, 100);
+    } else {
+      clearInterval(intervalRef.current);
+    }
+    return ()=>clearInterval(intervalRef.current);
+  }, [running, totalSec]);
+
+  const handleStartPause = () => {
+    if (done) return;
+    if (running) {
+      baseElapsedRef.current = elapsed;
+      setRunning(false);
+    } else {
+      startTimeRef.current = Date.now();
+      setRunning(true);
+    }
+  };
+
+  const handleReset = () => {
+    clearInterval(intervalRef.current);
+    setRunning(false); setElapsed(0); setDone(false);
+    baseElapsedRef.current = 0;
+  };
+
+  const handleSelect = id => {
+    handleReset(); setSelectedId(id);
+  };
+
+  const progress = Math.min(elapsed / totalSec, 1);
+  const circumference = 2 * Math.PI * 88;
+  const strokeDash = circumference * (1 - progress);
+
+  // Next step countdown
+  const nextStep = timedSteps[activeStepIdx+1];
+  const nextIn = nextStep ? nextStep.atSec - elapsed : null;
+
+  return (
+    <div style={{ flex:1, overflowY:"auto", paddingBottom:"calc(env(safe-area-inset-bottom) + 66px)",
+      WebkitOverflowScrolling:"touch" }}>
+      <div style={{ padding:"24px 20px 0" }}>
+        <h1 style={{ fontSize:30, fontWeight:700, fontFamily:"Georgia,serif", marginBottom:4 }}>Brew Timer</h1>
+        <p style={{ fontSize:13, color:"#8A7B5E", fontFamily:"system-ui,-apple-system,sans-serif",
+          marginBottom:20 }}>Follow along step by step.</p>
+
+        {/* Recipe selector */}
+        <div style={{ marginBottom:24 }}>
+          <div style={{ fontSize:11, fontWeight:700, color:"#6B5C40", letterSpacing:"0.07em",
+            textTransform:"uppercase", fontFamily:"system-ui,-apple-system,sans-serif", marginBottom:8 }}>
+            Recipe
+          </div>
+          <select value={selectedId} onChange={e=>handleSelect(e.target.value)}
+            style={{ width:"100%", border:"1px solid #E2D6BD", borderRadius:12, padding:"13px 14px",
+              fontSize:16, background:"#FBF4E4", color:"#241C12",
+              WebkitAppearance:"none", appearance:"none", outline:"none",
+              fontFamily:"system-ui,-apple-system,sans-serif" }}>
+            {templates.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </div>
+
+        {/* Clock face */}
+        <div style={{ display:"flex", flexDirection:"column", alignItems:"center", marginBottom:28 }}>
+          <div style={{ position:"relative", width:200, height:200 }}>
+            <svg width="200" height="200" style={{ transform:"rotate(-90deg)" }}>
+              <circle cx="100" cy="100" r="88" fill="none" stroke="#E2D6BD" strokeWidth="8" />
+              <circle cx="100" cy="100" r="88" fill="none"
+                stroke={done?"#5C6B3F":running?"#C1481D":"#F2B705"}
+                strokeWidth="8" strokeLinecap="round"
+                strokeDasharray={circumference}
+                strokeDashoffset={strokeDash}
+                style={{ transition:"stroke-dashoffset 0.1s linear, stroke 0.3s" }} />
+            </svg>
+            <div style={{ position:"absolute", inset:0, display:"flex", flexDirection:"column",
+              alignItems:"center", justifyContent:"center" }}>
+              <div style={{ fontSize:48, fontWeight:700, fontFamily:"Georgia,serif",
+                color: done?"#5C6B3F":"#241C12", letterSpacing:"-0.02em" }}>
+                {fmtTime(elapsed)}
+              </div>
+              {!done && nextIn!==null && nextIn>=0 && (
+                <div style={{ fontSize:12, color:"#8A7B5E",
+                  fontFamily:"system-ui,-apple-system,sans-serif", marginTop:2 }}>
+                  next in {fmtTime(nextIn)}
+                </div>
+              )}
+              {done && <div style={{ fontSize:13, color:"#5C6B3F", fontWeight:700,
+                fontFamily:"system-ui,-apple-system,sans-serif" }}>Done!</div>}
+            </div>
+          </div>
+
+          {/* Controls */}
+          <div style={{ display:"flex", gap:16, marginTop:20, alignItems:"center" }}>
+            <button onClick={handleReset} style={{
+              width:48, height:48, borderRadius:"50%", background:"#F0E8D0",
+              border:"none", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center",
+            }}><Icon name="reset" size={20} color="#8A7B5E" /></button>
+
+            <button onClick={handleStartPause} disabled={done} style={{
+              width:72, height:72, borderRadius:"50%",
+              background: running?"#C1481D":"#241C12",
+              border:"none", cursor:done?"default":"pointer",
+              display:"flex", alignItems:"center", justifyContent:"center",
+              boxShadow:"0 4px 16px rgba(36,28,18,0.25)",
+              transition:"background 0.2s",
+            }}>
+              <Icon name={running?"pause":"play"} size={28} color="#FBF4E4" />
+            </button>
+
+            <div style={{ width:48, height:48 }} />{/* spacer */}
+          </div>
+        </div>
+
+        {/* Steps */}
+        {steps.length > 0 && (
+          <div style={{ marginBottom:24 }}>
+            <div style={{ fontSize:11, fontWeight:700, color:"#6B5C40", letterSpacing:"0.07em",
+              textTransform:"uppercase", fontFamily:"system-ui,-apple-system,sans-serif", marginBottom:12 }}>
+              Steps
+            </div>
+            {steps.map((step, i) => {
+              const timedIdx = timedSteps.indexOf(step);
+              const isActive = timedIdx === activeStepIdx && (running || elapsed>0);
+              const isPast = timedIdx !== -1 && timedIdx < activeStepIdx;
+              const isFuture = timedIdx !== -1 && timedIdx > activeStepIdx;
+              return (
+                <div key={step.id} style={{
+                  display:"flex", gap:12, alignItems:"flex-start", marginBottom:10,
+                  padding:"12px 14px", borderRadius:14,
+                  background: isActive ? "#241C12" : isPast ? "#F5EDD8" : "#FFFDF8",
+                  border:`1px solid ${isActive?"#241C12":isPast?"#E8D9B5":"#E2D6BD"}`,
+                  transition:"all 0.3s",
+                }}>
+                  {/* Timestamp bubble */}
+                  <div style={{
+                    minWidth:42, height:42, borderRadius:"50%", flexShrink:0,
+                    background: isActive?"#F2B705" : isPast?"#C1481D" : "#F0E8D0",
+                    display:"flex", alignItems:"center", justifyContent:"center",
+                    fontSize:11, fontWeight:700, color: isActive?"#241C12" : isPast?"#FBF4E4" : "#8A7B5E",
+                    fontFamily:"system-ui,-apple-system,sans-serif",
+                  }}>
+                    {step.atSec!==null ? fmtTime(step.atSec) : "end"}
+                  </div>
+                  <div style={{ flex:1 }}>
+                    <div style={{
+                      fontSize:15, lineHeight:1.4, fontFamily:"system-ui,-apple-system,sans-serif",
+                      fontWeight: isActive ? 700 : 400,
+                      color: isActive?"#FBF4E4" : isPast?"#8A7B5E" : "#241C12",
+                    }}>{step.label}</div>
+                  </div>
+                  {isPast && (
+                    <div style={{ color:"#C1481D", flexShrink:0, paddingTop:2 }}>✓</div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {(!tpl || steps.length===0) && (
+          <div style={{ textAlign:"center", padding:"30px 0", color:"#8A7B5E",
+            fontFamily:"system-ui,-apple-system,sans-serif", fontSize:14 }}>
+            <Icon name="timer" size={32} color="#E2D6BD" />
+            <p style={{ marginTop:12 }}>Select a recipe with step instructions to see them here.</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── App ──────────────────────────────────────────────────────────────────────
+function App() {
+  const [view,setView]     = useState("home");
+  const [recipes,setR_]   = useState([]);
+  const [beans,setB_]     = useState([]);
+  const [templates,setT_] = useState([]);
+  const [loading,setLoading] = useState(true);
+  const [showLog,setShowLog]         = useState(false);
+  const [showBeanForm,setShowBean]   = useState(false);
+  const [showTplForm,setShowTpl]     = useState(false);
+
+  const setR = v => { setR_(v); store.set(KEYS.recipes,v); };
+  const setB = v => { setB_(v); store.set(KEYS.beans,v); };
+  const setT = v => { setT_(v); store.set(KEYS.templates,v); };
+
+  useEffect(()=>{
+    const r=store.get(KEYS.recipes), b=store.get(KEYS.beans), t=store.get(KEYS.templates);
+    if(r) setR_(r); else { setR_(SEED_RECIPES); store.set(KEYS.recipes,SEED_RECIPES); }
+    if(b){
+      const has=b.some(x=>x.id==="sidamo-g1-goodman");
+      const next=has?b:[...b,SEED_BEANS[1]]; if(!has) store.set(KEYS.beans,next); setB_(next);
+    } else { setB_(SEED_BEANS); store.set(KEYS.beans,SEED_BEANS); }
+    if(t) {
+      let next = t;
+      if (!t.some(x=>x.id==="tpl-hoffmann-5pour")) next = [...next, SEED_TEMPLATES[3]];
+      if (!t.some(x=>x.id==="tpl-kasuya-10pour"))  next = [...next, SEED_TEMPLATES[4]];
+      if (next!==t) store.set(KEYS.templates, next);
+      setT_(next);
+    } else { setT_(SEED_TEMPLATES); store.set(KEYS.templates,SEED_TEMPLATES); }
+    setLoading(false);
+  },[]);
+
+  if(loading) return (
+    <div style={{ flex:1, display:"flex", flexDirection:"column", alignItems:"center",
+      justifyContent:"center", gap:12, color:"#8A7B5E",
+      fontFamily:"system-ui,-apple-system,sans-serif", fontSize:14 }}>
+      <Icon name="bean" size={36} color="#C1481D" />
+      Brewing your journal…
+    </div>
+  );
+
+  return (
+    <div style={{ display:"flex", flexDirection:"column", height:"100%", background:"#FBF4E4",
+      position:"relative" }}>
+      {/* iOS status bar space */}
+      <div style={{ height:"env(safe-area-inset-top)", background:"#241C12", flexShrink:0 }} />
+
+      {/* Brand bar */}
+      <div style={{ background:"#241C12", padding:"10px 20px 12px",
+        display:"flex", alignItems:"center", gap:10, flexShrink:0 }}>
+        <div style={{ width:30, height:30, borderRadius:"50%", background:"#F2B705",
+          display:"flex", alignItems:"center", justifyContent:"center" }}>
+          <Icon name="bean" size={16} color="#241C12" />
+        </div>
+        <div>
+          <div style={{ color:"#FBF4E4", fontWeight:700, fontSize:18, fontFamily:"Georgia,serif" }}>Pour &amp; Pull</div>
+          <div style={{ color:"#8A7B5E", fontSize:10, fontFamily:"system-ui,-apple-system,sans-serif",
+            textTransform:"uppercase", letterSpacing:"0.12em" }}>a brewing journal</div>
+        </div>
+      </div>
+
+      {/* Pages */}
+      {view==="home"    && <HomePage    recipes={recipes} beans={beans} setView={setView} setShowLog={setShowLog} />}
+      {view==="log"     && <LogPage     recipes={recipes} beans={beans} templates={templates}
+        onDelete={id=>setR(recipes.filter(r=>r.id!==id))} setShowLog={setShowLog} />}
+      {view==="timer"   && <TimerPage   templates={templates} />}
+      {view==="recipes" && <RecipesPage templates={templates}
+        onDelete={id=>setT(templates.filter(t=>t.id!==id))}
+        onAdd={()=>setShowTpl(true)} setView={setView} setShowLog={setShowLog} />}
+      {view==="beans"   && <BeansPage   beans={beans}
+        onAdd={()=>setShowBean(true)}
+        onSetActive={id=>setB(beans.map(b=>({...b,active:b.id===id})))}
+        onDelete={id=>setB(beans.filter(b=>b.id!==id))} />}
+
+      <TabBar view={view} setView={setView} onLogTap={()=>setShowLog(true)} />
+
+      {/* Sheets */}
+      {showLog && (
+        <Sheet title="Log a brew" onClose={()=>setShowLog(false)}>
+          <LogForm beans={beans} templates={templates} onSave={entry=>{
+            setR([{...entry,id:uid()},...recipes]);
+            setShowLog(false); setView("log");
+          }} />
+        </Sheet>
+      )}
+      {showBeanForm && (
+        <Sheet title="Add a bean" onClose={()=>setShowBean(false)}>
+          <BeanForm onSave={bean=>{
+            const nb={...bean,id:uid()};
+            setB(bean.active?[nb,...beans.map(b=>({...b,active:false}))]:[nb,...beans]);
+            setShowBean(false);
+          }} />
+        </Sheet>
+      )}
+      {showTplForm && (
+        <Sheet title="New recipe" onClose={()=>setShowTpl(false)}>
+          <TemplateForm onSave={tpl=>{
+            setT([{...tpl,id:uid()},...templates]); setShowTpl(false);
+          }} />
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+
+<script>
+if ('serviceWorker' in navigator) {
+  const sw = `
+    const C='pp-v1';
+    self.addEventListener('install',e=>{self.skipWaiting();});
+    self.addEventListener('activate',e=>{e.waitUntil(clients.claim());});
+    self.addEventListener('fetch',e=>{e.respondWith(fetch(e.request).catch(()=>new Response('Offline')));});
+  `;
+  const url = URL.createObjectURL(new Blob([sw],{type:'application/javascript'}));
+  navigator.serviceWorker.register(url).catch(()=>{});
+}
+</script>
+</body>
+</html>
